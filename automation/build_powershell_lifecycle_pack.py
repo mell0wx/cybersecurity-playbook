@@ -94,7 +94,7 @@ def main() -> int:
         print(f"lifecycle manifest is current: {OUTPUT.relative_to(ROOT)}")
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(expected, encoding="utf-8")
+    OUTPUT.write_text(expected, encoding="utf-8", newline="\n")
     print(OUTPUT.relative_to(ROOT))
     return 0
 

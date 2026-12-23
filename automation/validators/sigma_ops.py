@@ -238,7 +238,7 @@ def mayuri_live_spl(rule: RuleDoc) -> str:
 
 
 def write_generated(name: str, content: str, path: Path) -> None:
-    path.write_text(content, encoding='utf-8')
+    path.write_text(content, encoding='utf-8', newline='\n')
 
 
 def command_check(_: argparse.Namespace) -> int:

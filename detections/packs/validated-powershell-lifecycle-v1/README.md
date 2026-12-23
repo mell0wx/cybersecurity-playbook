@@ -11,11 +11,22 @@ It connects one detection engineering lifecycle without copying raw telemetry be
 
 ## Verify
 
+Use a clean Python environment with the same converter versions as CI. This
+keeps fresh conversions byte-identical to the checked-in queries the manifest
+hashes. On Windows, use an LF checkout (e.g. clone with `-c core.autocrlf=false`).
+
 ```bash
+python3 -m pip install jsonschema PyYAML -r automation/sigma-toolchain.txt
+python3 playbook --json sigma convert --target all
 python3 automation/build_powershell_lifecycle_pack.py --check
 python3 -m unittest tests.test_powershell_lifecycle_pack -v
 python3 automation/validators/sigma_ops.py test-fixtures --technique T1059.001
 ```
+
+When intentionally changing covered inputs or upgrading the converter, review
+the query diffs before rebuilding the manifest with
+`python3 automation/build_powershell_lifecycle_pack.py`. Do not rebuild just to
+accept unexpected converter output.
 
 `manifest.json` is deterministic. It records SHA-256 hashes for the canonical Sigma source, all nine fixtures, and the three checked-in query artifacts. CI should fail if any referenced artifact changes without rebuilding the manifest.
 
