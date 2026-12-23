@@ -8,12 +8,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from case_store import WorkbenchError, connect_read, local_case_dir, read_answer_json, verify
+from case_store import WorkbenchError, connect_read, ingestion_coverage, local_case_dir, read_answer_json, verify
 from scenario import ANSWER_NAME, SCENARIO
 
 
 RULE_PATH = Path(__file__).resolve().parent / 'queries' / 'auth_then_process.sql'
+COUNT_PATH = RULE_PATH.with_name('auth_then_process_count.sql')
 WINDOW_SECONDS = 120
+MAX_MATCHES = 1_000
 AUTH_PROVIDER, AUTH_CODE = 'Windows-Security', 4624
 PROCESS_PROVIDER, PROCESS_CODE = 'Sysmon', 1
 PAIR_FIELDS = ('auth_event_id', 'process_event_id', 'delta_seconds')
@@ -42,20 +44,35 @@ def _snapshot(case: Path, *, verify_first: bool = False):
         raise WorkbenchError('Could not read the local investigation data.') from exc
 
 
-def _query(connection: sqlite3.Connection) -> list[dict]:
-    sql = RULE_PATH.read_text(encoding='utf-8')
-    params = {
+class _MatchLimitError(WorkbenchError):
+    """The complete set of pair details exceeds the investigation limit."""
+
+
+def _rule_params() -> dict:
+    return {
         'auth_provider': AUTH_PROVIDER, 'auth_code': AUTH_CODE,
         'process_provider': PROCESS_PROVIDER, 'process_code': PROCESS_CODE,
         'window_us': WINDOW_SECONDS * 1_000_000,
     }
+
+
+def _query(connection: sqlite3.Connection) -> list[dict]:
+    sql = RULE_PATH.read_text(encoding='utf-8')
+    params = dict(_rule_params(), limit_with_sentinel=MAX_MATCHES + 1)
     matches = []
     for row in connection.execute(sql, params):
+        if len(matches) == MAX_MATCHES:
+            raise _MatchLimitError(f'Matching pairs exceed the limit of {MAX_MATCHES}; no partial results were reported.')
         match = dict(row)
         whole, fraction = divmod(match.pop('delta_us'), 1_000_000)
         match['delta_seconds'] = whole + fraction / 1_000_000 if fraction else whole
         matches.append(match)
     return matches
+
+
+def _match_count(connection: sqlite3.Connection) -> int:
+    sql = COUNT_PATH.read_text(encoding='utf-8')
+    return connection.execute(sql, _rule_params()).fetchone()[0]
 
 
 def query(case: Path) -> list:
@@ -132,6 +149,7 @@ def report(case: Path) -> Path:
             SELECT COUNT(*), COUNT(CASE WHEN provider = ? AND event_code = ? THEN 1 END)
             FROM events
         ''', (PROCESS_PROVIDER, 3)).fetchone()
+        rejected_records, rejected_files, uncaptured = ingestion_coverage(case, connection)
 
     lines = [
         '# SYN-001 | Offline synthetic investigation', '',
@@ -149,14 +167,19 @@ def report(case: Path) -> Path:
             f"event {_code(row['process_event_id'])} at {_code(row['process_timestamp_utc'])}."
         )
     if network_rows:
-        lines.append('- Sysmon network connection observations were supplied but not correlated by this rule.')
+        lines.append('- Sysmon network connection observations were accepted into the normalized set but not correlated by this rule.')
     else:
-        lines.append('- No Sysmon network connection observations (event 3) were supplied; this is not proof that no network activity occurred.')
+        lines.append('- No Sysmon network connection observations (event 3) were accepted into the normalized set; this is not proof that no network activity occurred.')
+    lines.extend([
+        f'- Rejected records in captured sources: {rejected_records}.',
+        f'- Captured source-level rejects: {rejected_files}.',
+        f'- Uncaptured source attempts: {uncaptured}.',
+    ])
     inference = (
         'High confidence in the recorded sequence; low confidence that the logon caused the process. '
         'Routine activity by the signed-in user or another session recorded under the same identity could explain it.'
         if matches else
-        'No supplied pair satisfies this rule. This does not rule out similar activity outside the window or in uncollected telemetry.'
+        'No normalized pair satisfies this rule. This does not rule out similar activity outside the window or in uncollected telemetry.'
     )
     lines.extend([
         '', '### Inferences', '', f'- {inference}',
@@ -222,6 +245,8 @@ def validate(case: Path) -> dict:
                 return {'passed': False, 'reason': 'Computed pairs do not match the answer key.'}
             if not _check_controls(connection, matches[0], controls):
                 return {'passed': False, 'reason': 'Negative controls are missing or fail the wrong predicates.'}
+    except _MatchLimitError as exc:
+        return {'passed': False, 'reason': str(exc)}
     except (WorkbenchError, OSError, UnicodeError, json.JSONDecodeError):
         return {'passed': False, 'reason': 'Could not verify the case or read a valid answer key.'}
     return {'passed': True, 'positive_matches': len(matches),
@@ -231,14 +256,13 @@ def validate(case: Path) -> dict:
 def export(case: Path) -> Path:
     """Write only allowlisted aggregate and static fields, never private report content."""
     with _snapshot(case, verify_first=True) as connection:
-        matches = _query(connection)
-        _check_references(connection, matches)
+        match_count = _match_count(connection)
     payload = {
         'scenario': SCENARIO,
         'synthetic': True,
         'method': METHOD,
-        'match_count': len(matches),
-        'limitations': 'Only supplied observations were examined. A correlation does not establish causation or intent.',
+        'match_count': match_count,
+        'limitations': 'Only accepted normalized observations were examined. A correlation does not establish causation or intent.',
     }
     markdown = f'''# SYN-001 | Offline identity-to-process investigation
 
@@ -250,13 +274,13 @@ def export(case: Path) -> Path:
 
 ## Observation and inference
 
-The query returned {len(matches)} matching pair(s). A match establishes temporal
+The rule counted {match_count} matching pair(s). A match establishes temporal
 agreement of the recorded host and identity, not causation or process intent.
 Routine workstation activity could produce the same association.
 
 ## Limitations and follow-up
 
-Only supplied observations were examined. Validate session identifiers, process
+Only accepted normalized observations were examined. Validate session identifiers, process
 ancestry and independent network evidence before assigning incident severity.
 The public export omits raw events, identities, timestamps and case paths.
 '''

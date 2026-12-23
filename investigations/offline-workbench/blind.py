@@ -4,9 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import stat
 
-from case_store import WorkbenchError
+from case_store import WorkbenchError, local_workspace_dir
 from scenario import _material, source_payloads
 
 BRIEF = '''# SYN-001 | Analyst brief (synthetic)
@@ -27,23 +26,13 @@ reference output or answer key. This packet contains none of those.
 '''
 
 
-def _is_link(path: Path) -> bool:
-    metadata = path.lstat()
-    return path.is_symlink() or bool(
-        getattr(metadata, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    )
-
-
 def export_brief(workspace: Path, label: str, seed: int) -> Path:
     """Create a new shareable folder in an existing trusted workspace."""
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', label) or re.fullmatch(
         r'(?:con|prn|aux|nul|com[0-9]|lpt[0-9])', label
     ):
         raise WorkbenchError('Use a safe packet label of 1–40 lowercase letters, numbers or hyphens.')
-    if '..' in workspace.parts or not workspace.is_dir() or any(
-        _is_link(parent) for parent in (workspace.absolute(), *workspace.absolute().parents)
-    ):
-        raise WorkbenchError('Use an existing local workspace without directory links or traversal.')
+    workspace = local_workspace_dir(workspace)
     if type(seed) is not int or not 0 <= seed <= 2147483647:
         raise WorkbenchError('Seed out of range.')
     # Create only the fictional inputs; the in-memory grading material is not serialized.

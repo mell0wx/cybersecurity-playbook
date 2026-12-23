@@ -1,16 +1,35 @@
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import hashlib
 import json
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import blind
+import case_store
 from case_store import WorkbenchError, init_case, ingest
 import investigation
 import scenario
 
 
 class BlindPacketTests(unittest.TestCase):
+    def test_windows_unsafe_workspace_rejected_before_filesystem_probe(self):
+        for value in (r'\\server\share\workspace', '//server/share/workspace',
+                      r'\\?\UNC\server\share\workspace', 'D:relative'):
+            with (
+                self.subTest(value=value),
+                patch.object(case_store, 'Path', PureWindowsPath),
+                patch.object(PureWindowsPath, 'cwd', create=True) as cwd,
+                patch.object(PureWindowsPath, 'absolute', create=True) as absolute,
+                patch.object(PureWindowsPath, 'is_dir', create=True) as is_dir,
+                patch.object(PureWindowsPath, 'lstat', create=True) as lstat,
+                patch.object(PureWindowsPath, 'stat', create=True) as stat,
+            ):
+                with self.assertRaises(WorkbenchError):
+                    blind.export_brief(PureWindowsPath(value), 'pack', 86)
+                for probe in (cwd, absolute, is_dir, lstat, stat):
+                    probe.assert_not_called()
+
     def test_packet_has_no_solution_and_matches_instructor_inputs(self):
         with TemporaryDirectory() as root:
             workspace = Path(root).resolve()

@@ -247,6 +247,14 @@ def local_case_dir(case: Path, name: str) -> Path:
     return _case_directory(case) / name
 
 
+def local_workspace_dir(workspace: Path) -> Path:
+    """Validate an existing workspace using the store's local-only path checks."""
+    try:
+        return _checked(workspace, directory=True)
+    except (OSError, _Reject) as exc:
+        raise WorkbenchError("use an existing local workspace without directory links or traversal") from exc
+
+
 def read_answer_json(path: Path):
     """Read a small grading artifact with strict JSON and path checks."""
     try:
@@ -438,6 +446,25 @@ def _manifest(case, conn):
             or _json_bytes(doc) != data):
         raise WorkbenchError("invalid evidence manifest structure")
     return doc, data
+
+
+def ingestion_coverage(case: Path, conn: sqlite3.Connection) -> tuple[int, int, int]:
+    """Count record rejects, captured file-level rejects, and uncaptured attempts.
+
+    Use the same read snapshot as analysis, after the case has been verified.
+    """
+    doc, _ = _manifest(_case_directory(case), conn)
+    records = files = uncaptured = 0
+    for entry in doc["sources"]:
+        if entry["source_locator"] is None:
+            uncaptured += 1
+        else:
+            for rejection in entry["rejections"]:
+                if rejection["ordinal"] is None:
+                    files += 1
+                else:
+                    records += 1
+    return records, files, uncaptured
 
 
 def ingest(case: Path, source: Path) -> dict:

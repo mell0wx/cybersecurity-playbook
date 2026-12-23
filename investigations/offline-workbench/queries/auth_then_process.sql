@@ -21,4 +21,5 @@ JOIN candidate_events AS p ON p.host = a.host AND p.user = a.user
 WHERE a.provider = :auth_provider AND a.event_code = :auth_code
   AND p.provider = :process_provider AND p.event_code = :process_code
   AND p.utc_us > a.utc_us AND p.utc_us <= a.utc_us + :window_us
-ORDER BY a.timestamp_utc, a.event_id, p.timestamp_utc, p.event_id;
+ORDER BY a.timestamp_utc, a.event_id, p.timestamp_utc, p.event_id
+LIMIT :limit_with_sentinel;

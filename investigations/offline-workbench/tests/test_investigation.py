@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -51,6 +52,7 @@ class InvestigationTests(unittest.TestCase):
             self.assertNotEqual(a.read_bytes(), c.read_bytes())
         self.assertEqual(first['answer_key'].read_bytes(), second['answer_key'].read_bytes())
         self.assertEqual(investigation.query(self.case), [])
+        self.assertEqual(json.loads(investigation.export(self.case).read_text())['match_count'], 0)
         with self.assertRaises(WorkbenchError):
             self.generate()
 
@@ -120,6 +122,70 @@ class InvestigationTests(unittest.TestCase):
             [(row['process_event_id'], row['delta_seconds']) for row in investigation.query(self.case)],
             [('boundary-inside', 0.000001), ('boundary-end', 120)],
         )
+        self.assertEqual(json.loads(investigation.export(self.case).read_text())['match_count'], 2)
+
+    def test_detail_sql_has_sentinel_limit_and_overflow_fails_closed(self):
+        artifacts = self.populate()
+        with patch.object(investigation, 'MAX_MATCHES', 1):
+            with closing(connect_read(self.case)) as connection:
+                statements = []
+                connection.set_trace_callback(statements.append)
+                self.assertEqual(len(investigation._query(connection)), 1)
+                self.assertRegex(statements[0], r'(?i)\bLIMIT\s+2\s*;?\s*$')
+            good_report = investigation.report(self.case).read_bytes()
+            self.assertTrue(investigation.validate(self.case)['passed'])
+
+            # Each of two logons matches each of two processes, even with tied timestamps.
+            finding = investigation.query(self.case)[0]
+            auth = next(row for row in json.loads(artifacts['sources'][0].read_text())
+                        if row['event_id'] == finding['auth_event_id'])
+            process = next(json.loads(line) for line in artifacts['sources'][1].read_text().splitlines()
+                           if finding['process_event_id'] in line)
+            auth['event_id'] = 'other-matching-auth'
+            process['event_id'] = 'other-matching-process'
+            source = self.workspace / 'extra.jsonl'
+            source.write_text(''.join(json.dumps(row) + '\n' for row in (auth, process)))
+            self.assertEqual(ingest(self.case, source)['accepted'], 2)
+            for operation in (investigation.query, investigation.report):
+                with self.subTest(operation=operation.__name__), self.assertRaisesRegex(WorkbenchError, 'limit'):
+                    operation(self.case)
+            verdict = investigation.validate(self.case)
+            self.assertFalse(verdict['passed'])
+            self.assertIn('limit', verdict['reason'])
+            self.assertEqual((self.case / 'reports/investigation.md').read_bytes(), good_report)
+
+            with patch.object(investigation, '_query', side_effect=AssertionError('export requested pair details')):
+                exported = investigation.export(self.case)
+            self.assertEqual(json.loads(exported.read_text())['match_count'], 4)
+            self.assertIn('4 matching pair(s)', exported.with_suffix('.md').read_text())
+        self.assertEqual(len(investigation.query(self.case)), 4)
+
+    def test_report_distinguishes_rejected_network_record_from_no_input(self):
+        self.populate()
+        network = dict(synthetic=True, host='syn-host', user='syn-user', detail='Synthetic only',
+                       provider='Sysmon', event_code=3, event_id='rejected-network', timestamp='invalid')
+        source = self.workspace / 'network.jsonl'
+        source.write_text(json.dumps(network) + '\n')
+        self.assertEqual(ingest(self.case, source)['rejections'], [
+            {'ordinal': 1, 'reason': 'invalid_timestamp'},
+        ])
+        malformed = self.workspace / 'malformed.json'
+        malformed.write_text('{')
+        self.assertIsNone(ingest(self.case, malformed)['rejections'][0]['ordinal'])
+        self.assertIsNone(ingest(self.case, self.workspace / 'uncaptured.json')['source_locator'])
+
+        text = investigation.report(self.case).read_text()
+        self.assertIn('No Sysmon network connection observations (event 3) were accepted into the normalized set', text)
+        self.assertIn('Rejected records in captured sources: 3', text)
+        self.assertIn('Captured source-level rejects: 1', text)
+        self.assertIn('Uncaptured source attempts: 1', text)
+        self.assertNotIn('were supplied', text)
+
+        network['timestamp'] = '2025-01-01T00:00:00Z'
+        source.write_text(json.dumps(network) + '\n')
+        self.assertEqual(ingest(self.case, source)['accepted'], 1)
+        self.assertIn('Sysmon network connection observations were accepted into the normalized set',
+                      investigation.report(self.case).read_text())
 
     def test_timeline_report_and_portfolio_do_not_require_answer_key(self):
         artifacts = self.populate()

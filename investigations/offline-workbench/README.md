@@ -4,7 +4,7 @@ A dependency-free Python 3.11+ CLI for one reproducible synthetic investigation:
 
 ## Investigate blind on Windows
 
-In PowerShell, open the workbench source directory and pick unused case and packet names. A trainer can generate and share **only** the four files in the packet, or you can generate it without ever writing an answer key. Use a workspace outside Git and do not rely on it as a backup.
+In PowerShell, open the workbench source directory and pick unused case and packet names. A trainer can generate and share **only** the four files in the packet, or you can generate it without ever writing an answer key. Use an existing workspace on a trusted local disk outside Git, not a mapped network drive. `brief` rejects UNC paths, drive-relative paths such as `D:relative`, and directory links. Do not rely on the workspace as a backup.
 
 ```powershell
 Set-Location 'D:\Security-Workbench\app'
@@ -37,6 +37,10 @@ py -3.13 -B workbench.py report $c
 py -3.13 -B workbench.py export $c
 ```
 
+`query`, `report`, and `validate` fail if there are more than 1,000 matching pairs; they do not return a partial list or replace an existing report on overflow. The detail SQL requests at most 1,001 rows to detect overflow. `export` uses a separate exact aggregate that counts pairs without building the detail list, even when detail commands fail. The aggregate uses SQLite 3.28+ window frames from Python's standard-library `sqlite3` (no extension required).
+
+Coverage in the report describes accepted normalized observations, not everything that may have been provided or occurred. It lists rejected records in captured sources, captured source-level rejects, and uncaptured source attempts separately. See `manifests/evidence.json` for the recorded rejection reasons.
+
 ## Instructor validation (after the blind exercise)
 
 Generate a **separate** case with the same seed. `generate` writes the source files and key into different directories; `validate` is the only investigation command that reads the key. For a truly blind exercise, don't inspect the scenario implementation, reference outputs, or instructor directory until you have recorded your finding. The workbench does not provide a security barrier between two files readable by the same operator.
@@ -63,7 +67,7 @@ The smoke test launches the CLI in-process under a Python audit hook that forbid
 
 - `raw/` contains exact-byte snapshots; `manifests/evidence.json` records hashes and ingestion outcomes.
 - `normalized/events.sqlite3` is the local analysis database. A normalized row can be traced to its raw snapshot and ordinal, with source time preserved and UTC available for sorting.
-- `queries/auth_then_process.sql` in source control is the fixed, read-only correlation. No operator SQL is executed by the workbench. `timelines/` and `reports/` hold derived case output.
+- `queries/auth_then_process.sql` and `queries/auth_then_process_count.sql` in source control are the fixed, read-only detail and aggregate queries. No operator SQL is executed by the workbench. `timelines/` and `reports/` hold derived case output.
 - `inputs/` comes from the deterministic instructor generator; `answer_keys/` is for scoring only. Never distribute either case directory wholesale.
 
 This project follows the [repository's evidence handling principles](../../docs/workflows/evidence-handling.md), but the local case manifest is its own versioned format and is not a drop-in replacement for the wider repository schemas. See [scenario authoring](SCENARIO-AUTHORING.md).
