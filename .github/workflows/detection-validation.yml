@@ -24,8 +24,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install jsonschema PyYAML sigma-cli
-          sigma plugin install splunk elasticsearch windows sysmon
+          python -m pip install jsonschema PyYAML -r automation/sigma-toolchain.txt
 
       - name: Schema validation
         run: python3 playbook validate
