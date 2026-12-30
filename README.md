@@ -93,6 +93,7 @@ Supporting workflows include:
 - [Timeline analysis](docs/workflows/timeline-analysis.md)
 - [Memory triage](docs/workflows/memory-triage.md)
 - [AI-assisted investigations](docs/workflows/ai-assisted-investigations.md)
+- [Offline SYN-001 workbench](investigations/offline-workbench/README.md) and [Phase 1 bounded agent assessment](docs/agentic-soc-phase1.md) (fixture tested; blind local-model acceptance pending)
 
 Raw evidence, credentials, full acquisitions, and sensitive infrastructure details remain outside the public repository. Public artifacts are sanitized derivatives with enough provenance to review the method and reasoning.
 

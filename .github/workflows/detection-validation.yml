@@ -49,6 +49,10 @@ jobs:
       - name: Metrics generation check
         run: python3 playbook --json metrics
 
+      - name: Offline workbench and bounded SOC controller
+        working-directory: investigations/offline-workbench
+        run: python3 -B -m unittest discover -s tests -v
+
       - name: Markdown link check
         run: python3 automation/validators/check_markdown.py
 

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline agentic SOC investigation (synthetic only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["plan", "hypotheses", "findings", "timeline", "alternative_explanations", "missing_evidence", "limitations", "next_steps", "detection_opportunities", "correlations", "negative_controls", "verdict"],
+  "properties": {
+    "plan": {"$ref": "#/$defs/strings"},
+    "alternative_explanations": {"$ref": "#/$defs/strings"},
+    "missing_evidence": {"$ref": "#/$defs/strings"},
+    "limitations": {"$ref": "#/$defs/strings"},
+    "next_steps": {"$ref": "#/$defs/strings"},
+    "detection_opportunities": {"$ref": "#/$defs/strings"},
+    "hypotheses": {"type": "array", "minItems": 2, "maxItems": 12, "items": {"type": "object", "additionalProperties": false, "required": ["claim", "disposition", "rationale"], "properties": {"claim": {"$ref": "#/$defs/text"}, "disposition": {"enum": ["supported", "refuted", "unresolved"]}, "rationale": {"$ref": "#/$defs/text"}}}},
+    "findings": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "additionalProperties": false, "required": ["claim", "evidence_ids", "confidence"], "properties": {"claim": {"$ref": "#/$defs/text"}, "evidence_ids": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": {"type": "string", "pattern": "^E-[a-f0-9]{64}-[0-9]{5}$"}}, "confidence": {"enum": ["low", "medium", "high"]}}}},
+    "timeline": {"type": "array", "maxItems": 40, "items": {"type": "object", "additionalProperties": false, "required": ["timestamp_utc", "evidence_id", "observation"], "properties": {"timestamp_utc": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"}, "evidence_id": {"type": "string", "pattern": "^E-[a-f0-9]{64}-[0-9]{5}$"}, "observation": {"$ref": "#/$defs/text"}}}},
+    "correlations": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["auth_evidence_id", "process_evidence_id"], "properties": {"auth_evidence_id": {"type": "string"}, "process_evidence_id": {"type": "string"}}}},
+    "negative_controls": {"type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["evidence_id", "excluded_by"], "properties": {"evidence_id": {"type": "string"}, "excluded_by": {"enum": ["host", "user", "window"]}}}},
+    "verdict": {"type": "string", "minLength": 1, "maxLength": 500}
+  },
+  "$defs": {"text": {"type": "string", "minLength": 1, "maxLength": 500}, "strings": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 400}}}
+}
