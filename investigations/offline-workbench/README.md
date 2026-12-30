@@ -2,6 +2,8 @@
 
 A dependency-free Python 3.11+ CLI for one reproducible synthetic investigation: **SYN-001, Suspicious Identity-to-Process Correlation**. It creates local evidence manifests, an SQLite working copy, a UTC timeline, and a PEAK report. No collection agent, dashboard, SIEM, AWS, or model is involved. The project is a fixture-tested training workflow, not a forensic acquisition product or live detection.
 
+**Optional Phase 1 extension:** [the bounded, synthetic-only SOC controller and its current evaluation status](../../docs/agentic-soc-phase1.md). It does not change the reference query or existing CLI commands and does not connect live telemetry.
+
 ## Investigate blind on Windows
 
 In PowerShell, open the workbench source directory and pick unused case and packet names. A trainer can generate and share **only** the four files in the packet, or you can generate it without ever writing an answer key. Use an existing workspace on a trusted local disk outside Git, not a mapped network drive. `brief` rejects UNC paths, drive-relative paths such as `D:relative`, and directory links. Do not rely on the workspace as a backup.

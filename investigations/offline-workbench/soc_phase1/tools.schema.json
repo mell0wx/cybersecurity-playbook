@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic-only fixed tool request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tool", "args"],
+  "properties": {
+    "tool": {"enum": ["search", "timeline", "evidence"]},
+    "args": {"type": "object", "additionalProperties": false, "properties": {
+      "provider": {"type": "string", "maxLength": 128},
+      "event_code": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+      "host": {"type": "string", "maxLength": 128},
+      "user": {"type": "string", "maxLength": 128},
+      "from_utc": {"type": "string", "maxLength": 40},
+      "to_utc": {"type": "string", "maxLength": 40},
+      "evidence_id": {"type": "string", "pattern": "^E-[a-f0-9]{64}-[0-9]{5}$"}
+    }}
+  },
+  "description": "Runtime enforces tool-specific keys, explicit-offset UTC conversion, identity/label syntax, scope-first verification, 18 calls, 40 rows per query, 320 rows total. This is documentation, not an authorization boundary."
+}
